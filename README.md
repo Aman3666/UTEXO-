@@ -1,1 +1,851 @@
-# UTEXO-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UTEXO - Stablecoin Execution Layer</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#020a18; overflow:hidden; font-family:'Courier New',monospace; }
+canvas { display:block; cursor:grab; }
+canvas.dragging-obj { cursor:move; }
+canvas.orbiting { cursor:grabbing; }
+
+/* floating label */
+.lbl {
+  position:absolute; pointer-events:none;
+  transform:translate(-50%,-50%);
+  text-align:center; z-index:10;
+}
+.lbl-line { width:1px; height:14px; margin:0 auto; }
+.lbl-box {
+  display:inline-block; padding:3px 10px 2px;
+  border-radius:4px 4px 0 0;
+  font-size:10px; font-weight:900;
+  letter-spacing:0.12em; text-transform:uppercase; white-space:nowrap;
+}
+.lbl-sub {
+  display:inline-block; padding:2px 8px 3px;
+  border-radius:0 0 4px 4px;
+  font-size:7.5px; letter-spacing:0.06em; white-space:nowrap;
+}
+
+.c-cyan   .lbl-box { background:#00c8ff; color:#000; }
+.c-cyan   .lbl-sub { background:rgba(0,80,140,0.93); color:#7df4ff; }
+.c-cyan   .lbl-line { background:#00c8ff; }
+.c-green  .lbl-box { background:#00e87a; color:#000; }
+.c-green  .lbl-sub { background:rgba(0,55,28,0.93); color:#7affc0; }
+.c-green  .lbl-line { background:#00e87a; }
+.c-gold   .lbl-box { background:#ffb300; color:#000; }
+.c-gold   .lbl-sub { background:rgba(52,30,0,0.93); color:#ffd980; }
+.c-gold   .lbl-line { background:#ffb300; }
+.c-red    .lbl-box { background:#ff3c3c; color:#fff; }
+.c-red    .lbl-sub { background:rgba(52,0,0,0.93); color:#ff9090; }
+.c-red    .lbl-line { background:#ff3c3c; }
+.c-purple .lbl-box { background:#b44fff; color:#fff; }
+.c-purple .lbl-sub { background:rgba(36,0,62,0.93); color:#d8a0ff; }
+.c-purple .lbl-line { background:#b44fff; }
+.c-yellow .lbl-box { background:#f5e800; color:#000; }
+.c-yellow .lbl-sub { background:rgba(40,36,0,0.93); color:#fff9a0; }
+.c-yellow .lbl-line { background:#f5e800; }
+.c-blue   .lbl-box { background:#3a8eff; color:#fff; }
+.c-blue   .lbl-sub { background:rgba(8,24,62,0.93); color:#9ac4ff; }
+.c-blue   .lbl-line { background:#3a8eff; }
+
+/* panels */
+#lp, #rp {
+  position:fixed; top:18px;
+  background:rgba(2,8,22,0.92);
+  border:1px solid rgba(0,200,255,0.2);
+  border-radius:12px; padding:16px;
+  backdrop-filter:blur(18px); z-index:100; color:#d8f0ff;
+}
+#lp { left:18px; width:240px; }
+#rp { right:18px; width:220px; max-height:calc(100vh-80px); overflow-y:auto; }
+#rp::-webkit-scrollbar { width:3px; }
+#rp::-webkit-scrollbar-thumb { background:rgba(0,180,255,0.3); }
+
+h1 { font-size:14px; font-weight:900; letter-spacing:0.2em; color:#00d4ff;
+     text-shadow:0 0 16px #00d4ff88; margin-bottom:2px; }
+.sub { font-size:7.5px; color:rgba(0,200,255,0.45); letter-spacing:0.1em;
+       text-transform:uppercase; margin-bottom:12px; padding-bottom:10px;
+       border-bottom:1px solid rgba(0,200,255,0.1); }
+.lt { font-size:7px; letter-spacing:0.12em; text-transform:uppercase;
+      color:rgba(0,200,255,0.5); margin-bottom:6px; margin-top:10px; }
+.leg { display:flex; align-items:center; gap:7px; margin-bottom:4px; }
+.dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.leg span { font-size:8.5px; color:rgba(200,235,255,0.8); }
+.ct { margin-top:12px; padding-top:10px; border-top:1px solid rgba(0,200,255,0.1); }
+.cl { font-size:7px; letter-spacing:0.1em; text-transform:uppercase;
+      color:rgba(0,200,255,0.55); display:block; margin-bottom:4px; }
+.rw { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
+.rw span { font-size:8.5px; color:rgba(200,235,255,0.8); }
+.tog { width:30px; height:15px; background:rgba(0,60,100,0.5); border-radius:8px;
+       cursor:pointer; position:relative;
+       border:1px solid rgba(0,180,255,0.25); transition:background .25s; }
+.tog.on { background:rgba(0,160,255,0.45); border-color:rgba(0,210,255,0.5); }
+.tog::after { content:''; position:absolute; width:9px; height:9px;
+              background:#0099cc; border-radius:50%; top:2px; left:2px;
+              transition:transform .25s; box-shadow:0 0 5px #0099ccaa; }
+.tog.on::after { transform:translateX(15px); background:#00ffcc; }
+.sr { margin-bottom:7px; }
+.sh { display:flex; justify-content:space-between; margin-bottom:2px; }
+.sv { font-size:8px; color:#00d4ff; }
+input[type=range] { width:100%; height:2px; -webkit-appearance:none;
+                    background:rgba(0,160,255,0.2); border-radius:2px;
+                    outline:none; cursor:pointer; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:11px; height:11px;
+  border-radius:50%; background:#00d4ff; cursor:pointer; box-shadow:0 0 8px #00d4ffaa; }
+
+h2 { font-size:9px; font-weight:900; letter-spacing:0.16em; color:#00d4ff;
+     margin-bottom:9px; padding-bottom:7px;
+     border-bottom:1px solid rgba(0,200,255,0.15);
+     text-shadow:0 0 12px #00d4ff66; }
+.pr { border-left:3px solid; border-radius:5px; padding:6px 8px; margin-bottom:6px; }
+.pn { font-size:8px; font-weight:900; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:2px; }
+.pd { font-size:7px; line-height:1.5; color:rgba(180,215,255,0.65); }
+
+/* bottom bar */
+#bar { position:fixed; bottom:14px; left:50%; transform:translateX(-50%);
+       background:rgba(2,8,22,0.88); border:1px solid rgba(0,200,255,0.18);
+       border-radius:18px; padding:6px 20px;
+       font-size:8.5px; color:rgba(140,210,255,0.65);
+       letter-spacing:0.09em; z-index:100; white-space:nowrap; }
+
+/* tx counter */
+#txb { position:fixed; bottom:50px; left:50%; transform:translateX(-50%);
+       background:rgba(2,8,22,0.9); border:1px solid rgba(0,230,100,0.3);
+       border-radius:8px; padding:6px 18px; z-index:100; text-align:center; }
+.tl { font-size:6.5px; color:rgba(0,230,100,0.5); letter-spacing:0.12em; text-transform:uppercase; }
+.tv { font-size:15px; color:#00e878; font-weight:900; text-shadow:0 0 10px #00e87880; }
+
+/* inspect popup */
+#tip { position:fixed; bottom:92px; left:50%; transform:translateX(-50%);
+       background:rgba(2,8,22,0.96); border:1px solid rgba(0,200,255,0.3);
+       border-radius:9px; padding:10px 16px;
+       font-size:9px; color:#88deff; letter-spacing:0.06em; line-height:1.6;
+       z-index:200; max-width:440px; text-align:center; display:none; }
+#tip strong { color:#00d4ff; font-size:10.5px; display:block; margin-bottom:3px; }
+
+/* drag hint badge */
+#drag-hint {
+  position:fixed; top:18px; left:50%; transform:translateX(-50%);
+  background:rgba(0,180,255,0.15); border:1px solid rgba(0,200,255,0.35);
+  border-radius:20px; padding:5px 16px;
+  font-size:8px; color:#00d4ff; letter-spacing:0.12em;
+  z-index:100; white-space:nowrap;
+  animation: fadeHint 4s forwards;
+}
+@keyframes fadeHint { 0%{opacity:1} 70%{opacity:1} 100%{opacity:0} }
+</style>
+</head>
+<body>
+
+<!-- LEFT PANEL -->
+<div id="lp">
+  <h1>UTEXO</h1>
+  <div class="sub">Bitcoin-Anchored Stablecoin Execution</div>
+
+  <div class="lt">Color Legend</div>
+  <div class="leg"><div class="dot" style="background:#00d4ff;box-shadow:0 0 5px #00d4ff"></div><span>UTEXO Engine &amp; Routing</span></div>
+  <div class="leg"><div class="dot" style="background:#00e87a;box-shadow:0 0 5px #00e87a"></div><span>USDT Payment Packets</span></div>
+  <div class="leg"><div class="dot" style="background:#ffb300;box-shadow:0 0 5px #ffb300"></div><span>Bitcoin / Settlement</span></div>
+  <div class="leg"><div class="dot" style="background:#b44fff;box-shadow:0 0 5px #b44fff"></div><span>RGB Asset Channels</span></div>
+  <div class="leg"><div class="dot" style="background:#ff3c3c;box-shadow:0 0 5px #ff3c3c"></div><span>Public Chain Chaos</span></div>
+  <div class="leg"><div class="dot" style="background:#f5e800;box-shadow:0 0 5px #f5e800"></div><span>Deterministic Fees</span></div>
+  <div class="leg"><div class="dot" style="background:#3a8eff;box-shadow:0 0 5px #3a8eff"></div><span>API / SDK Layer</span></div>
+
+  <div class="ct">
+    <span class="cl">Toggle Layers</span>
+    <div class="rw"><span>Lightning Routing</span><div class="tog on" id="t1"></div></div>
+    <div class="rw"><span>Bitcoin Anchoring</span><div class="tog on" id="t2"></div></div>
+    <div class="rw"><span>Public Chain</span><div class="tog on" id="t3"></div></div>
+    <div class="rw"><span>RGB Ribbons</span><div class="tog on" id="t4"></div></div>
+    <div class="rw"><span>API Hologram</span><div class="tog on" id="t5"></div></div>
+  </div>
+
+  <div style="margin-top:10px">
+    <div class="sr">
+      <div class="sh"><span class="cl" style="margin:0">Payment Speed</span><span class="sv" id="v1">70%</span></div>
+      <input type="range" id="r1" min="5" max="100" value="70">
+    </div>
+    <div class="sr">
+      <div class="sh"><span class="cl" style="margin:0">Congestion Level</span><span class="sv" id="v2">40%</span></div>
+      <input type="range" id="r2" min="10" max="100" value="40">
+    </div>
+  </div>
+</div>
+
+<!-- RIGHT PANEL -->
+<div id="rp">
+  <h2>All 18 Processes</h2>
+  <div class="pr" style="border-color:#00e87a;background:rgba(0,232,122,0.05)"><div class="pn" style="color:#00e87a">1. Payment Origination</div><div class="pd">Merchant creates USDT tx. The green cube flying left to right.</div></div>
+  <div class="pr" style="border-color:#00d4ff;background:rgba(0,212,255,0.05)"><div class="pn" style="color:#00d4ff">2. Lightning Tunnel Entry</div><div class="pd">Packet enters off-chain Lightning channel. No public blockchain.</div></div>
+  <div class="pr" style="border-color:#00d4ff;background:rgba(0,212,255,0.05)"><div class="pn" style="color:#00d4ff">3. Liquidity Routing</div><div class="pd">Cyan nodes pick fastest route through available liquidity.</div></div>
+  <div class="pr" style="border-color:#00d4ff;background:rgba(0,212,255,0.05)"><div class="pn" style="color:#00d4ff">4. Engine Entry</div><div class="pd">Packet reaches UTEXO core. 4-layer processing begins.</div></div>
+  <div class="pr" style="border-color:#4499ff;background:rgba(0,85,204,0.06)"><div class="pn" style="color:#4499ff">5. Routing Layer</div><div class="pd">Bottom layer. Picks optimal internal path for execution.</div></div>
+  <div class="pr" style="border-color:#55aaff;background:rgba(0,102,221,0.06)"><div class="pn" style="color:#55aaff">6. Liquidity Layer</div><div class="pd">Second layer. Manages pool depths, prevents slippage.</div></div>
+  <div class="pr" style="border-color:#66bbff;background:rgba(0,136,238,0.06)"><div class="pn" style="color:#66bbff">7. Execution Layer</div><div class="pd">Third layer. Atomic debit sender, credit receiver.</div></div>
+  <div class="pr" style="border-color:#77ccff;background:rgba(0,170,240,0.06)"><div class="pn" style="color:#77ccff">8. Settlement Coord.</div><div class="pd">Top layer. Batches txs into one cryptographic commitment.</div></div>
+  <div class="pr" style="border-color:#b44fff;background:rgba(180,79,255,0.05)"><div class="pn" style="color:#b44fff">9. RGB Asset Channels</div><div class="pd">Coloured ribbons. USDT is an RGB client-validated contract.</div></div>
+  <div class="pr" style="border-color:#f5e800;background:rgba(245,232,0,0.04)"><div class="pn" style="color:#f5e800">10. Deterministic Fees</div><div class="pd">Yellow rings. Same fixed fee every tx — no gas auction.</div></div>
+  <div class="pr" style="border-color:#ffb300;background:rgba(255,179,0,0.05)"><div class="pn" style="color:#ffb300">11. Commitment Beam</div><div class="pd">Gold beam carrying SHA-256 hash of all off-chain state.</div></div>
+  <div class="pr" style="border-color:#ffb300;background:rgba(255,179,0,0.05)"><div class="pn" style="color:#ffb300">12. Bitcoin Block Stamp</div><div class="pd">Commitment anchored in a Bitcoin block. Permanent.</div></div>
+  <div class="pr" style="border-color:#ffb300;background:rgba(255,179,0,0.05)"><div class="pn" style="color:#ffb300">13. Settlement Ripple</div><div class="pd">Gold ring expands from Bitcoin. Irrevocable finality signal.</div></div>
+  <div class="pr" style="border-color:#cc8800;background:rgba(204,136,0,0.05)"><div class="pn" style="color:#cc8800">14. Blockchain Depth</div><div class="pd">Rings receding into infinity. Every prior anchor preserved.</div></div>
+  <div class="pr" style="border-color:#ff3c3c;background:rgba(255,60,60,0.05)"><div class="pn" style="color:#ff3c3c">15. Public Mempool</div><div class="pd">Red chaos background. Traditional blockchains: slow, congested.</div></div>
+  <div class="pr" style="border-color:#ff5500;background:rgba(255,85,0,0.05)"><div class="pn" style="color:#ff5500">16. Fee Spike Auction</div><div class="pd">Orange spikes. Users bid for blockspace — fees explode.</div></div>
+  <div class="pr" style="border-color:#3a8eff;background:rgba(58,142,255,0.05)"><div class="pn" style="color:#3a8eff">17. API Abstraction</div><div class="pd">Blue hologram. One SDK beam — no blockchain code needed.</div></div>
+  <div class="pr" style="border-color:#ffb300;background:rgba(255,179,0,0.05)"><div class="pn" style="color:#ffb300">18. Dispute Resolution</div><div class="pd">Bitcoin-anchored proof resolves any off-chain dispute.</div></div>
+</div>
+
+<div id="txb"><div class="tl">Transactions Processed</div><div class="tv" id="txn">0</div></div>
+<div id="bar">Left-click drag block to MOVE &nbsp;|&nbsp; Right-click drag to ORBIT &nbsp;|&nbsp; Scroll to ZOOM</div>
+<div id="tip"></div>
+<div id="drag-hint">Click &amp; drag any glowing block to move it</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── RENDERER ───────────────────────────────────────────────────────────────
+var renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.3;
+document.body.appendChild(renderer.domElement);
+var cvs = renderer.domElement;
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020a18);
+scene.fog = new THREE.FogExp2(0x020a18, 0.012);
+
+var camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 10, 34);
+
+// ─── LIGHTS ─────────────────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x0a1828, 2.5));
+var cL  = new THREE.PointLight(0x00ccff, 6,  40); cL.position.set(0, 8, 0);    scene.add(cL);
+var gL  = new THREE.PointLight(0xffaa00, 5,  35); gL.position.set(22, 6, 0);   scene.add(gL);
+var grL = new THREE.PointLight(0x00ff88, 3,  26); grL.position.set(-22, 4, 0); scene.add(grL);
+var rL  = new THREE.PointLight(0xff4400, 2,  30); rL.position.set(0, -3, -22); scene.add(rL);
+var bL  = new THREE.PointLight(0x4488ff, 2,  22); bL.position.set(-15, 10,-3); scene.add(bL);
+
+// ─── GRID ────────────────────────────────────────────────────────────────────
+var g1 = new THREE.GridHelper(220, 110, 0x001a33, 0x001a33); g1.position.y = -7; scene.add(g1);
+var g2 = new THREE.GridHelper(220, 220, 0x000c1a, 0x000c1a); g2.position.y = -6.97; scene.add(g2);
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function mkBox(w, h, d, col, op, em, emI) {
+  var mat = new THREE.MeshPhysicalMaterial({ color:col, transparent:true, opacity:op, metalness:0.7, roughness:0.15 });
+  if (em) { mat.emissive = new THREE.Color(em); mat.emissiveIntensity = emI || 0.4; }
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+}
+function mkEdge(mesh, col, op) {
+  mesh.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(mesh.geometry),
+    new THREE.LineBasicMaterial({ color:col||0x00d4ff, transparent:true, opacity:op||0.7 })
+  ));
+}
+function mkPts(n, rx, ry, rz, col, sz) {
+  var pos = new Float32Array(n*3), spd = new Float32Array(n);
+  for (var i=0; i<n; i++) {
+    pos[i*3]=(Math.random()-0.5)*rx; pos[i*3+1]=(Math.random()-0.5)*ry; pos[i*3+2]=(Math.random()-0.5)*rz;
+    spd[i]=0.008+Math.random()*0.02;
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return { pts: new THREE.Points(geo, new THREE.PointsMaterial({ color:col, size:sz||0.08, transparent:true, opacity:0.85 })), spd:spd };
+}
+
+// ─── DRAGGABLE OBJECTS REGISTRY ──────────────────────────────────────────────
+// Each entry: { mesh, group, label }  — mesh is the raycaster target
+var draggables = [];
+
+function registerDraggable(mesh, group, label) {
+  // add highlight glow on edges
+  draggables.push({ mesh:mesh, group:group, label:label });
+}
+
+// ─── 1. PAYMENT OPERATOR ─────────────────────────────────────────────────────
+var opG = new THREE.Group(); opG.position.set(-22, 0, 0); scene.add(opG);
+var opBase = mkBox(3.5, 0.3, 2.5, 0x001811, 0.95); opBase.position.y=-2.5; mkEdge(opBase,0x00ff88,0.85); opG.add(opBase);
+var opBody = mkBox(2.8, 5.8, 2.1, 0x001c14, 0.88, 0x003322, 0.4); mkEdge(opBody,0x00ff88,0.7); opG.add(opBody);
+for (var i=0; i<9; i++) {
+  var sl = mkBox(2.4,0.1,1.8,0x003322,0.9); sl.position.y=-2.3+i*0.56; opG.add(sl);
+  var led = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.07,0.07),
+    new THREE.MeshBasicMaterial({ color:i%3===0?0x00ff88:i%3===1?0x00aaff:0x004433 }));
+  led.position.set(-0.9,-2.3+i*0.56,0.87); opG.add(led);
+}
+registerDraggable(opBody, opG, 'Payment Operator');
+
+// ─── UTEXO ENGINE ─────────────────────────────────────────────────────────────
+var coreG = new THREE.Group(); scene.add(coreG);
+var coreBase = mkBox(12,0.4,7,0x001840,0.95,0x002255,0.5); coreBase.position.y=-1.9; mkEdge(coreBase,0x00aaff,0.9); coreG.add(coreBase);
+
+var layerCfg = [
+  { y:-1.1, col:0x000e30, em:0x002266, ec:0x0055cc },
+  { y: 0.1, col:0x000c28, em:0x001a44, ec:0x0044bb },
+  { y: 1.3, col:0x001032, em:0x002244, ec:0x0066dd },
+  { y: 2.5, col:0x001444, em:0x002a55, ec:0x0099ff },
+];
+var layerMeshes = [];
+layerCfg.forEach(function(cfg) {
+  var l = mkBox(11.5,0.9,6.5,cfg.col,0.82,cfg.em,0.45); l.position.y=cfg.y; mkEdge(l,cfg.ec,0.65); coreG.add(l);
+  layerMeshes.push(l);
+  registerDraggable(l, coreG, 'UTEXO Engine Layer');
+});
+
+var cap = mkBox(11.5,0.14,6.5,0x002255,0.93,0x0044aa,0.65); cap.position.y=3.3; mkEdge(cap,0x00d4ff,0.9); coreG.add(cap);
+
+var crystal = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.1, 0),
+  new THREE.MeshPhysicalMaterial({ color:0x003377, emissive:new THREE.Color(0x00aaff), emissiveIntensity:1.0, transparent:true, opacity:0.75, metalness:0.5, roughness:0.05 })
+);
+crystal.position.y=0.9; coreG.add(crystal); mkEdge(crystal,0x00ffff,1.0);
+registerDraggable(crystal, coreG, 'Execution Crystal');
+registerDraggable(coreBase, coreG, 'UTEXO Settlement Engine');
+
+// layer flow particles
+var lyrFlow = [];
+[[-0.6,0x00aaff,90],[0.5,0x0066ff,80],[1.7,0x00ccff,95],[2.9,0x00ffcc,70]].forEach(function(a) {
+  var f = mkPts(a[2],11,0.5,6,a[1],0.075); f.pts.position.y=a[0]; scene.add(f.pts); lyrFlow.push(f);
+});
+
+// RGB ribbons
+var rgbG = new THREE.Group(); coreG.add(rgbG);
+var rbCols = [0xff3366,0x00ff88,0x4488ff,0xffaa00,0xaa00ff,0x00ffff];
+var ribbons = [];
+rbCols.forEach(function(c, i) {
+  var m = new THREE.Mesh(new THREE.PlaneGeometry(10,0.13),
+    new THREE.MeshBasicMaterial({ color:c, transparent:true, opacity:0.55, side:THREE.DoubleSide }));
+  m.position.set(0,-0.95+i*0.82,0.35); m.rotation.x=0.06; rgbG.add(m);
+  ribbons.push({ mesh:m, off:Math.random()*Math.PI*2, spd:0.22+Math.random()*0.35 });
+});
+
+// ─── FEE RINGS ────────────────────────────────────────────────────────────────
+var feeG = new THREE.Group(); feeG.position.set(0,7.5,0); scene.add(feeG);
+var feeRings = [];
+[2.4,3.6,5.0].forEach(function(r, i) {
+  var ring = new THREE.Mesh(new THREE.TorusGeometry(r,0.07,8,56),
+    new THREE.MeshBasicMaterial({ color:0xf5e800, transparent:true, opacity:0.45-i*0.08 }));
+  ring.rotation.x=Math.PI/2; feeG.add(ring); feeRings.push({ mesh:ring, spd:0.004+i*0.002 });
+  for (var j=0; j<12; j++) {
+    var tk = new THREE.Mesh(new THREE.BoxGeometry(0.04,0.04,0.2),
+      new THREE.MeshBasicMaterial({ color:0xf5e800, transparent:true, opacity:0.6 }));
+    var a=j/12*Math.PI*2; tk.position.set(Math.cos(a)*r,0,Math.sin(a)*r); feeG.add(tk);
+  }
+});
+
+// ─── BITCOIN MONOLITH ────────────────────────────────────────────────────────
+var btcG = new THREE.Group(); btcG.position.set(22,0,0); scene.add(btcG);
+var btcTower = mkBox(4.8,10.5,4.8,0x1a0800,0.93,0x331500,0.4); mkEdge(btcTower,0xffaa00,0.9); btcG.add(btcTower);
+registerDraggable(btcTower, btcG, 'Bitcoin Settlement Monolith');
+
+// stacked individual blocks — each draggable
+var btcBlocks = [];
+for (var i=0; i<7; i++) {
+  var blk = mkBox(4.3,1.2,4.3,0x130800,0.88,0x221100,0.3);
+  blk.position.y=-4.6+i*1.5; mkEdge(blk,0xcc8800,0.6); btcG.add(blk);
+  btcBlocks.push(blk);
+  registerDraggable(blk, btcG, 'Bitcoin Block #' + (i+1));
+  for (var j=0; j<8; j++) {
+    var hsh = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.022,0.01),
+      new THREE.MeshBasicMaterial({ color:0xffaa00, transparent:true, opacity:0.28+Math.random()*0.4 }));
+    hsh.position.set(2.0,(Math.random()-0.5)*1.0,-1.8+j*0.52); blk.add(hsh);
+  }
+}
+var btcDisc = new THREE.Mesh(new THREE.CircleGeometry(1.65,32),
+  new THREE.MeshBasicMaterial({ color:0xffa500, transparent:true, opacity:0.26, side:THREE.DoubleSide }));
+btcDisc.rotation.y=Math.PI/2; btcDisc.position.x=2.42; btcG.add(btcDisc);
+
+// blockchain tunnel
+var tunG = new THREE.Group(); tunG.position.set(29,0,0); scene.add(tunG);
+for (var i=0; i<28; i++) {
+  var tr = new THREE.Mesh(new THREE.TorusGeometry(2.85-i*0.04,0.065,8,24),
+    new THREE.MeshBasicMaterial({ color:0xffaa00, transparent:true, opacity:Math.max(0.02,0.36-i*0.013) }));
+  tr.rotation.y=Math.PI/2; tr.position.x=i*2.6; tunG.add(tr);
+}
+
+// ─── LIGHTNING + ROUTING ─────────────────────────────────────────────────────
+var lnG = new THREE.Group(); scene.add(lnG);
+var lnCols=[0x00aaff,0x00d4ff,0x00ffcc,0x0066ff,0x44aaff,0x00eeff,0x22ccff,0x0088ff];
+for (var i=0; i<9; i++) {
+  var ly=-0.3+i*0.32, lz=(Math.random()-0.5)*1.9;
+  var cv = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-20,ly,lz),
+    new THREE.Vector3(-13,ly+(Math.random()-0.5)*1.2,lz+(Math.random()-0.5)*0.6),
+    new THREE.Vector3(-8, ly+(Math.random()-0.5)*0.7,lz*0.5),
+    new THREE.Vector3(-6, ly,lz*0.3),
+  ]);
+  lnG.add(new THREE.Mesh(new THREE.TubeGeometry(cv,18,0.033,6,false),
+    new THREE.MeshBasicMaterial({ color:lnCols[i%8], transparent:true, opacity:0.3+Math.random()*0.35 })));
+}
+var routeNodes=[];
+for (var i=0; i<7; i++) {
+  var nd = new THREE.Mesh(new THREE.OctahedronGeometry(0.28),
+    new THREE.MeshBasicMaterial({ color:0x00d4ff, transparent:true, opacity:0.9 }));
+  nd.position.set(-18+i*2.5,Math.sin(i*0.8)*0.65,Math.cos(i*0.75)*1.0); lnG.add(nd);
+  var rng = new THREE.Mesh(new THREE.TorusGeometry(0.4,0.022,6,18),
+    new THREE.MeshBasicMaterial({ color:0x00ffcc, transparent:true, opacity:0.6 }));
+  nd.add(rng); routeNodes.push({ nd:nd, ring:rng });
+  registerDraggable(nd, lnG, 'Routing Node ' + (i+1));
+}
+
+// ─── PAYMENT PACKETS ─────────────────────────────────────────────────────────
+var pkts=[], txNum=0;
+function spawnPkt() {
+  var m = new THREE.Mesh(new THREE.BoxGeometry(0.32,0.32,0.32),
+    new THREE.MeshBasicMaterial({ color:0x00e87a, transparent:true, opacity:0.92 }));
+  var aura = new THREE.Mesh(new THREE.SphereGeometry(0.28,8,8),
+    new THREE.MeshBasicMaterial({ color:0x00e87a, transparent:true, opacity:0.14, wireframe:true }));
+  m.add(aura); scene.add(m);
+  pkts.push({ mesh:m, t:Math.random(), spd:0.003+Math.random()*0.004 });
+}
+for (var i=0; i<14; i++) spawnPkt();
+
+// ─── COMMITMENT BEAMS + RIPPLES ──────────────────────────────────────────────
+var beams=[], ripples=[], beamTmr=0;
+function fireBeam() {
+  var cv = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(6,3,0), new THREE.Vector3(13,6,1.5), new THREE.Vector3(21,2,0)]);
+  var m = new THREE.Mesh(new THREE.TubeGeometry(cv,24,0.07,6,false),
+    new THREE.MeshBasicMaterial({ color:0xffcc00, transparent:true, opacity:0 }));
+  scene.add(m); beams.push({ mesh:m, t:0 });
+}
+function spawnRipple() {
+  for (var k=0; k<3; k++) {
+    var r = new THREE.Mesh(new THREE.TorusGeometry(0.65+k*0.4,0.065,6,26),
+      new THREE.MeshBasicMaterial({ color:0xffaa00, transparent:true, opacity:0.88-k*0.2 }));
+    r.position.set(22,2,0); r.rotation.y=Math.PI/2; scene.add(r);
+    ripples.push({ mesh:r, t:k*-0.12 });
+  }
+}
+
+// ─── PUBLIC CHAIN CHAOS ──────────────────────────────────────────────────────
+var chaosG = new THREE.Group(); chaosG.position.set(0,-2,-24); scene.add(chaosG);
+var chPts = mkPts(320,36,4,7,0xff4400,0.19); chPts.pts.position.y=1; chaosG.add(chPts.pts);
+var spikes=[];
+for (var i=0; i<22; i++) {
+  var sh=0.4+Math.random()*2.8;
+  var sp = new THREE.Mesh(new THREE.ConeGeometry(0.18,sh,4),
+    new THREE.MeshBasicMaterial({ color:0xff5500, transparent:true, opacity:0.76 }));
+  sp.position.set((Math.random()-0.5)*34,sh/2-0.6,Math.random()*6); chaosG.add(sp);
+  spikes.push({ mesh:sp, bh:sh });
+}
+var qBlocks=[];
+for (var i=0; i<16; i++) {
+  var qb = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.3,0.3),
+    new THREE.MeshBasicMaterial({ color:0xff6600, transparent:true, opacity:0.46 }));
+  qb.position.set((Math.random()-0.5)*32,Math.random()*3.5,Math.random()*6); chaosG.add(qb);
+  qBlocks.push({ mesh:qb, spd:(Math.random()-0.5)*0.006 });
+}
+
+// ─── API HOLOGRAM ─────────────────────────────────────────────────────────────
+var apiG = new THREE.Group(); apiG.position.set(-15,9.5,-2); scene.add(apiG);
+var apiPnl = mkBox(5.2,3.0,0.12,0x001a44,0.65,0x002266,0.4); mkEdge(apiPnl,0x3a8eff,0.7); apiG.add(apiPnl);
+registerDraggable(apiPnl, apiG, 'API Abstraction Layer');
+for (var i=0; i<6; i++) {
+  var ln2 = new THREE.Mesh(new THREE.BoxGeometry(4.7,0.012,0.01),
+    new THREE.MeshBasicMaterial({ color:0x224488, transparent:true, opacity:0.38 }));
+  ln2.position.set(0,-1.2+i*0.48,0.07); apiG.add(ln2);
+}
+var sdk = new THREE.Mesh(new THREE.BoxGeometry(0.56,0.56,0.56),
+  new THREE.MeshBasicMaterial({ color:0x3a8eff, transparent:true, opacity:0.9 }));
+sdk.position.set(0,0.25,0.54); mkEdge(sdk,0x88aaff,0.9); apiG.add(sdk);
+var appCols2=[0x00aaff,0x00e87a,0xffb300], appCubes=[];
+appCols2.forEach(function(c, i) {
+  var ac = new THREE.Mesh(new THREE.BoxGeometry(0.38,0.38,0.38),
+    new THREE.MeshBasicMaterial({ color:c, transparent:true, opacity:0.88 }));
+  ac.position.set(-1.4+i*1.4,1.05,0.42); mkEdge(ac,c,0.8); apiG.add(ac); appCubes.push(ac);
+});
+var apiCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-15,9.5,-2),new THREE.Vector3(-9,6.5,-1),new THREE.Vector3(-2.5,3.8,0)]);
+var apiBeam = new THREE.Mesh(new THREE.TubeGeometry(apiCurve,22,0.045,6,false),
+  new THREE.MeshBasicMaterial({ color:0x3a8eff, transparent:true, opacity:0.42 }));
+scene.add(apiBeam);
+var apiPkts2=[];
+for (var i=0; i<7; i++) {
+  var ap = new THREE.Mesh(new THREE.SphereGeometry(0.1,6,6),
+    new THREE.MeshBasicMaterial({ color:0x88ccff, transparent:true, opacity:0.85 }));
+  scene.add(ap); apiPkts2.push({ mesh:ap, t:i/7 });
+}
+
+// ─── STARS ───────────────────────────────────────────────────────────────────
+var sPos=new Float32Array(5000*3);
+for (var i=0; i<5000; i++) { sPos[i*3]=(Math.random()-0.5)*600; sPos[i*3+1]=(Math.random()-0.5)*350; sPos[i*3+2]=-70-Math.random()*280; }
+var sGeo=new THREE.BufferGeometry(); sGeo.setAttribute('position',new THREE.BufferAttribute(sPos,3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color:0x334466, size:0.38, transparent:true, opacity:0.5 })));
+
+// ─── LABELS ───────────────────────────────────────────────────────────────────
+var labelDefs = [
+  [-22, 5.5,  0,   'c-green',  'PAYMENT ORIGINATION', 'USDT tx created here'],
+  [-22,-4.2,  0,   'c-green',  'PAYMENT OPERATOR',    'Merchant / wallet server'],
+  [-13, 3.8,  0,   'c-cyan',   'LIGHTNING ENTRY',     'Off-chain pipe opened'],
+  [ -9, 2.8,  0,   'c-cyan',   'LIQUIDITY ROUTING',   'Fastest path selected'],
+  [  0, 5.4,  0,   'c-cyan',   'UTEXO ENGINE',        'Off-chain settlement core'],
+  [ -7,-1.0, 4.5,  'c-cyan',   'ROUTING LAYER',       'Path dispatch'],
+  [ -7, 0.1, 4.5,  'c-cyan',   'LIQUIDITY LAYER',     'Pool management'],
+  [ -7, 1.3, 4.5,  'c-cyan',   'EXECUTION LAYER',     'Atomic debit / credit'],
+  [ -7, 2.5, 4.5,  'c-cyan',   'SETTLEMENT COORD.',   'Batch commitment prep'],
+  [  6, 1.5, 4.5,  'c-purple', 'RGB CHANNELS',        'Stablecoin contracts'],
+  [  0,10.2,  0,   'c-yellow', 'FEE RINGS',           'Fixed cost — no auction'],
+  [ 13, 6.0,  0,   'c-gold',   'COMMITMENT BEAM',     'SHA-256 hash to Bitcoin'],
+  [ 22, 7.2,  0,   'c-gold',   'BITCOIN MONOLITH',    'Block stamp = finality'],
+  [ 22,-6.0,  0,   'c-gold',   'SETTLEMENT RIPPLE',   'Irrevocable finality wave'],
+  [ 30, 4.5,  0,   'c-gold',   'BLOCKCHAIN DEPTH',    'Immutable chain history'],
+  [  0,-4.8,-24,   'c-red',    'PUBLIC MEMPOOL',      'Congested and slow'],
+  [  0,-1.5,-24,   'c-red',    'FEE SPIKE AUCTION',   'Gas war — bids explode'],
+  [-15,13.5, -2,   'c-blue',   'API ABSTRACTION',     'SDK connects to UTEXO'],
+];
+var lblEls=[];
+labelDefs.forEach(function(d) {
+  var div=document.createElement('div');
+  div.className='lbl '+d[3];
+  div.innerHTML='<div class="lbl-line"></div><div class="lbl-box">'+d[4]+'</div><div class="lbl-sub">'+d[5]+'</div>';
+  document.body.appendChild(div);
+  lblEls.push({ el:div, world:new THREE.Vector3(d[0],d[1],d[2]) });
+});
+
+// ─── DRAG SYSTEM ─────────────────────────────────────────────────────────────
+/*
+  Left-click on a draggable object → drag it in the XZ plane (horizontal)
+  Right-click / middle-click anywhere → orbit camera
+  No button drag on empty space → orbit camera
+*/
+var rcst    = new THREE.Raycaster();
+var mVec    = new THREE.Vector2();
+var dragPlane = new THREE.Plane();
+var dragPoint = new THREE.Vector3();
+var dragOffset = new THREE.Vector3();
+
+var activeDrag   = null;   // { group, mesh }
+var isOrbiting   = false;
+var isDraggingObj = false;
+var mouseMoved   = false;
+var lastX=0, lastY=0;
+
+// camera orbit state
+var autoOrb=true, orbAngle=0;
+var tTh=0, tPh=0.22, tR=34, cTh=0, cPh=0.22, cR=34;
+
+function getIntersects(ex, ey) {
+  mVec.x=(ex/innerWidth)*2-1; mVec.y=-(ey/innerHeight)*2+1;
+  rcst.setFromCamera(mVec, camera);
+  var meshList = draggables.map(function(d){ return d.mesh; });
+  return rcst.intersectObjects(meshList, false);
+}
+
+function onPointerDown(ex, ey, isRight) {
+  mouseMoved=false; lastX=ex; lastY=ey;
+  if (isRight) { isOrbiting=true; autoOrb=false; cvs.classList.add('orbiting'); return; }
+
+  // check if clicking a draggable
+  var hits = getIntersects(ex, ey);
+  if (hits.length > 0) {
+    var hitMesh = hits[0].object;
+    var found = null;
+    for (var i=0; i<draggables.length; i++) {
+      if (draggables[i].mesh === hitMesh) { found=draggables[i]; break; }
+    }
+    if (found) {
+      isDraggingObj=true; activeDrag=found;
+      autoOrb=false; cvs.classList.add('dragging-obj');
+
+      // drag plane at y=group.position.y + hitMesh.position.y
+      var worldY = found.group.position.y + found.mesh.position.y;
+      dragPlane.set(new THREE.Vector3(0,1,0), -worldY);
+
+      rcst.ray.intersectPlane(dragPlane, dragPoint);
+      // offset = object world pos - hit point on plane
+      var worldPos = new THREE.Vector3();
+      found.mesh.getWorldPosition(worldPos);
+      dragOffset.copy(worldPos).sub(dragPoint);
+
+      // highlight selected
+      highlightMesh(found.mesh, true);
+      return;
+    }
+  }
+
+  // no draggable hit — orbit
+  isOrbiting=true; autoOrb=false; cvs.classList.add('orbiting');
+}
+
+function onPointerMove(ex, ey) {
+  var dx=ex-lastX, dy=ey-lastY;
+  if (Math.abs(dx)>2||Math.abs(dy)>2) mouseMoved=true;
+  if (isDraggingObj && activeDrag) {
+    mVec.x=(ex/innerWidth)*2-1; mVec.y=-(ey/innerHeight)*2+1;
+    rcst.setFromCamera(mVec, camera);
+    if (rcst.ray.intersectPlane(dragPlane, dragPoint)) {
+      var newWorld = dragPoint.clone().add(dragOffset);
+      // convert world pos to group-local
+      var localPos = activeDrag.group.worldToLocal(newWorld.clone());
+      activeDrag.mesh.position.x = localPos.x;
+      activeDrag.mesh.position.z = localPos.z;
+      // keep y fixed (no vertical drag unless shift held)
+    }
+  } else if (isOrbiting) {
+    tTh -= dx*0.006;
+    tPh  = Math.max(-0.55, Math.min(1.15, tPh+dy*0.006));
+  }
+  lastX=ex; lastY=ey;
+}
+
+function onPointerUp(ex, ey) {
+  if (isDraggingObj && activeDrag) {
+    highlightMesh(activeDrag.mesh, false);
+    isDraggingObj=false;
+    // show label if not dragged
+    if (!mouseMoved) showTip(activeDrag);
+    activeDrag=null;
+  }
+  if (isOrbiting) { isOrbiting=false; setTimeout(function(){ autoOrb=true; }, 4000); }
+  cvs.classList.remove('dragging-obj','orbiting');
+}
+
+function highlightMesh(mesh, on) {
+  if (mesh.material) {
+    if (on) {
+      mesh.material.emissiveIntensity = (mesh.material.emissiveIntensity || 0) + 0.6;
+    } else {
+      mesh.material.emissiveIntensity = Math.max(0, (mesh.material.emissiveIntensity || 0.6) - 0.6);
+    }
+  }
+}
+
+// ─── SHOW INSPECT TIP ─────────────────────────────────────────────────────────
+var tipEl = document.getElementById('tip');
+var inspDesc = {
+  'Payment Operator':         'Creates USDT stablecoin transactions. Each green packet flying left-to-right originates here.',
+  'UTEXO Engine Layer':       'One of 4 processing layers: Routing → Liquidity → Execution → Settlement Coordination.',
+  'Execution Crystal':        'Atomic execution core. Validates all state transitions. No partial fills, no race conditions.',
+  'UTEXO Settlement Engine':  '4-layer off-chain processor. Executes RGB asset transfers and batches Bitcoin commitments.',
+  'Bitcoin Settlement Monolith': 'Ultimate source of truth. SHA-256 commitment hashes anchored here permanently.',
+  'API Abstraction Layer':    'One SDK beam connects wallets, exchanges and gateways. No blockchain code needed.',
+  'Routing Node ':            'Evaluates live channel liquidity and routes the payment packet through the fastest path.',
+};
+
+function showTip(drag) {
+  var desc = inspDesc[drag.label] || inspDesc[drag.label.replace(/\d+$/, '')];
+  if (!desc) return;
+  tipEl.innerHTML='<strong>'+drag.label+'</strong>'+(desc||'');
+  tipEl.style.display='block';
+  clearTimeout(tipEl._t); tipEl._t=setTimeout(function(){ tipEl.style.display='none'; }, 5000);
+}
+
+// for 'Bitcoin Block #N' partial match
+for (var i=0; i<draggables.length; i++) {
+  if (draggables[i].label.indexOf('Bitcoin Block')===0) {
+    inspDesc[draggables[i].label] = 'Individual Bitcoin block. Drag to inspect. Each block seals a batch of off-chain UTEXO commitments permanently.';
+  }
+}
+
+// ─── MOUSE EVENTS ─────────────────────────────────────────────────────────────
+cvs.addEventListener('mousedown', function(e) {
+  e.preventDefault();
+  onPointerDown(e.clientX, e.clientY, e.button===2||e.button===1);
+});
+cvs.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+window.addEventListener('mouseup',   function(e){ onPointerUp(e.clientX, e.clientY); });
+window.addEventListener('mousemove', function(e){ onPointerMove(e.clientX, e.clientY); });
+cvs.addEventListener('wheel', function(e){ tR=Math.max(8,Math.min(75,tR+e.deltaY*0.07)); });
+
+// ─── TOUCH EVENTS ─────────────────────────────────────────────────────────────
+var touchId=null;
+cvs.addEventListener('touchstart', function(e) {
+  e.preventDefault();
+  if (e.touches.length===1) {
+    touchId=e.touches[0].identifier;
+    onPointerDown(e.touches[0].clientX, e.touches[0].clientY, false);
+  } else if (e.touches.length===2) {
+    // two-finger = orbit
+    if (isDraggingObj) { onPointerUp(lastX,lastY); }
+    isOrbiting=true; autoOrb=false;
+  }
+}, { passive:false });
+
+cvs.addEventListener('touchmove', function(e) {
+  e.preventDefault();
+  if (e.touches.length===1) {
+    for (var i=0; i<e.touches.length; i++) {
+      if (e.touches[i].identifier===touchId) {
+        onPointerMove(e.touches[i].clientX, e.touches[i].clientY); break;
+      }
+    }
+  } else if (e.touches.length===2 && isOrbiting) {
+    var cx=(e.touches[0].clientX+e.touches[1].clientX)/2;
+    var cy=(e.touches[0].clientY+e.touches[1].clientY)/2;
+    onPointerMove(cx,cy);
+  }
+}, { passive:false });
+
+cvs.addEventListener('touchend', function(e) {
+  e.preventDefault();
+  onPointerUp(lastX,lastY);
+}, { passive:false });
+
+// ─── CONTROLS ─────────────────────────────────────────────────────────────────
+var paySpd=0.70, cngLvl=0.40;
+function setupTog(id, fn) {
+  var el=document.getElementById(id);
+  el.addEventListener('click', function(){ el.classList.toggle('on'); fn(el.classList.contains('on')); });
+}
+setupTog('t1', function(v){ lnG.visible=v; });
+setupTog('t2', function(v){ btcG.visible=v; tunG.visible=v; });
+setupTog('t3', function(v){ chaosG.visible=v; });
+setupTog('t4', function(v){ rgbG.visible=v; });
+setupTog('t5', function(v){ apiG.visible=v; apiBeam.visible=v; });
+document.getElementById('r1').addEventListener('input',function(e){ paySpd=e.target.value/100; document.getElementById('v1').textContent=e.target.value+'%'; });
+document.getElementById('r2').addEventListener('input',function(e){ cngLvl=e.target.value/100; document.getElementById('v2').textContent=e.target.value+'%'; });
+
+// ─── LABEL PROJECTION ─────────────────────────────────────────────────────────
+var pv3=new THREE.Vector3();
+function projLabel(wp) {
+  pv3.copy(wp).project(camera);
+  return { x:(pv3.x*0.5+0.5)*innerWidth, y:(-pv3.y*0.5+0.5)*innerHeight, behind:pv3.z>1 };
+}
+
+// ─── ANIMATION ────────────────────────────────────────────────────────────────
+var clock=new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  var t=clock.getElapsedTime();
+
+  // camera
+  if (autoOrb && !isDraggingObj) { orbAngle+=0.0005; tTh=orbAngle; tPh=0.22+Math.sin(t*0.07)*0.06; }
+  cTh+=(tTh-cTh)*0.04; cPh+=(tPh-cPh)*0.04; cR+=(tR-cR)*0.06;
+  camera.position.x=cR*Math.sin(cTh)*Math.cos(cPh);
+  camera.position.y=cR*Math.sin(cPh)+2;
+  camera.position.z=cR*Math.cos(cTh)*Math.cos(cPh);
+  camera.lookAt(0,1,0);
+
+  // engine core
+  cL.intensity=5+Math.sin(t*2.2)*1.2;
+  crystal.rotation.y+=0.013; crystal.rotation.x+=0.007;
+  crystal.material.emissiveIntensity=0.75+0.4*Math.sin(t*2.1);
+  coreG.position.y=Math.sin(t*0.38)*0.18;
+  feeG.position.y=7.5+Math.sin(t*0.38)*0.18;
+
+  // layer particles
+  lyrFlow.forEach(function(f) {
+    var pa=f.pts.geometry.attributes.position.array;
+    for (var i=0; i<pa.length/3; i++) { pa[i*3]+=f.spd[i]*paySpd*2.8; if(pa[i*3]>5.5)pa[i*3]=-5.5; }
+    f.pts.geometry.attributes.position.needsUpdate=true;
+  });
+
+  // routing nodes
+  routeNodes.forEach(function(rn, i) {
+    rn.nd.scale.setScalar(1+0.35*Math.sin(t*2.6+i));
+    rn.nd.rotation.y+=0.025; rn.ring.rotation.z+=0.04;
+    rn.ring.material.opacity=0.38+0.42*Math.sin(t*3+i);
+    rn.nd.material.color.setHex(Math.sin(t*3+i)>0.5?0x00ffcc:0x00d4ff);
+  });
+
+  // payment packets
+  pkts.forEach(function(pk) {
+    pk.t+=pk.spd*paySpd*2.8;
+    if (pk.t>1) { pk.t=0; txNum++; document.getElementById('txn').textContent=txNum.toLocaleString(); }
+    pk.mesh.position.x=-21+pk.t*16;
+    pk.mesh.rotation.y+=0.07*paySpd; pk.mesh.rotation.z+=0.05;
+    var nx=pk.mesh.position.x;
+    var flash=routeNodes.some(function(r){ return Math.abs(r.nd.position.x-nx)<0.7; });
+    pk.mesh.material.color.setHex(flash?0xffffff:0x00e87a);
+    pk.mesh.material.opacity=flash?1.0:0.88;
+  });
+
+  // RGB ribbons
+  ribbons.forEach(function(rb) {
+    rb.mesh.position.x=Math.sin(t*rb.spd+rb.off)*0.4;
+    rb.mesh.material.opacity=0.35*(0.65+0.35*Math.sin(t*rb.spd*2+rb.off));
+  });
+
+  // fee rings
+  feeRings.forEach(function(fr, i) {
+    fr.mesh.rotation.z+=fr.spd+Math.sin(t*0.4)*0.001;
+    fr.mesh.material.opacity=0.28+0.2*Math.sin(t*1.8+i);
+  });
+
+  // commitment beams
+  beamTmr+=0.016;
+  if (beamTmr>3.5) { beamTmr=0; fireBeam(); }
+  for (var i=beams.length-1; i>=0; i--) {
+    beams[i].t+=0.012;
+    beams[i].mesh.material.opacity=Math.sin(beams[i].t*Math.PI)*0.9;
+    if (beams[i].t>1) { scene.remove(beams[i].mesh); beams.splice(i,1); spawnRipple(); }
+  }
+  for (var i=ripples.length-1; i>=0; i--) {
+    ripples[i].t+=0.036;
+    var rt=ripples[i].t;
+    ripples[i].mesh.scale.setScalar(1+Math.max(0,rt)*3.8);
+    ripples[i].mesh.material.opacity=Math.max(0,0.85-rt*0.9);
+    if (rt>1.1) { scene.remove(ripples[i].mesh); ripples.splice(i,1); }
+  }
+  gL.intensity=4+Math.sin(t*0.85)*0.9;
+
+  // tunnel rings
+  tunG.children.forEach(function(r,i) {
+    r.material.opacity=Math.max(0.02,(0.36-i*0.013)*(0.72+0.28*Math.sin(t*1.4+i*0.24)));
+  });
+
+  // bitcoin blocks gentle float
+  btcBlocks.forEach(function(blk, i) {
+    // only float if not being dragged
+    var isDraggedBlock = activeDrag && activeDrag.mesh===blk;
+    if (!isDraggedBlock) {
+      blk.position.y = (-4.6+i*1.5) + Math.sin(t*0.6+i*0.8)*0.08;
+    }
+  });
+
+  // chaos
+  spikes.forEach(function(sp, i) {
+    var h=sp.bh*(0.45+cngLvl*1.3*Math.abs(Math.sin(t*2.1+i*0.58)));
+    sp.mesh.scale.y=h/sp.bh; sp.mesh.material.color.setHex(h>sp.bh*1.2?0xff1100:0xff5500);
+    sp.mesh.material.opacity=0.52+0.3*Math.sin(t*2.5+i);
+  });
+  var cp=chPts.pts.geometry.attributes.position.array;
+  for (var i=0; i<320; i++) cp[i*3+1]+=0.006*Math.sin(t*2+i*0.4)*cngLvl;
+  chPts.pts.geometry.attributes.position.needsUpdate=true;
+  qBlocks.forEach(function(qb) {
+    qb.mesh.position.x+=qb.spd/(cngLvl+0.15);
+    if(qb.mesh.position.x>17)qb.mesh.position.x=-17;
+    qb.mesh.material.opacity=0.3+cngLvl*0.42;
+  });
+  rL.intensity=1.4+cngLvl*2.2*Math.abs(Math.sin(t));
+
+  // API
+  apiPkts2.forEach(function(ap) {
+    ap.t=(ap.t+0.004*paySpd)%1;
+    var pt=apiCurve.getPoint(ap.t); ap.mesh.position.copy(pt);
+    ap.mesh.material.opacity=0.65+0.35*Math.sin(ap.t*Math.PI);
+  });
+  sdk.rotation.x+=0.018; sdk.rotation.y+=0.022;
+  appCubes.forEach(function(a,i){ a.rotation.y+=0.02+i*0.005; });
+  apiG.position.y=9.5+Math.sin(t*0.47)*0.3;
+
+  // label projection
+  lblEls.forEach(function(lb) {
+    var p=projLabel(lb.world);
+    var inLP=p.x<innerWidth*0.22&&p.y>20&&p.y<innerHeight-20;
+    var inRP=p.x>innerWidth*0.80&&p.y>20&&p.y<innerHeight-20;
+    if (p.behind||p.x<-60||p.x>innerWidth+60||p.y<-60||p.y>innerHeight+60) {
+      lb.el.style.display='none';
+    } else {
+      lb.el.style.display='block';
+      lb.el.style.left=p.x+'px'; lb.el.style.top=p.y+'px';
+      lb.el.style.opacity=(inLP||inRP)?'0.12':'1';
+    }
+  });
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', function() {
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>
